@@ -46,25 +46,6 @@ jobs:
             git -C "$ROOT/source" checkout -q --detach FETCH_HEAD
           } > "$ROOT/source.log" 2>&1
 
-      - name: Read the pinned Axiom runtime
-        env:
-          AXIOM_SOURCE_KEY: ${{ secrets.AXIOM_SOURCE_KEY }}
-        run: |
-          set -euo pipefail
-          ROOT="$RUNNER_TEMP/janus-windows"
-          export ROOT
-          umask 077
-          [[ -n "$AXIOM_SOURCE_KEY" ]]
-          printf '%s\n' "$AXIOM_SOURCE_KEY" > "$ROOT/key"
-          trap 'rm -f "$ROOT/key"' EXIT
-          export GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ROOT/known_hosts -i $ROOT/key"
-          {
-            git init -q "$ROOT/axiom"
-            git -C "$ROOT/axiom" fetch -q --depth=1 git@github.com:baoluchuling/axiom.git bfcda35bdf02667275472ca29d5d151d71fb15c7
-            git -C "$ROOT/axiom" checkout -q --detach FETCH_HEAD
-            [[ "$(git -C "$ROOT/axiom" rev-parse HEAD)" == bfcda35bdf02667275472ca29d5d151d71fb15c7 ]]
-          } > "$ROOT/axiom.log" 2>&1
-
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.11"
@@ -77,17 +58,7 @@ jobs:
           umask 077
           {
             cd "$ROOT/source"
-            python_path="$(python -B -c 'import os,sys; print(os.path.realpath(sys.executable))')"
-            current="$python_path"
-            while [[ "$current" != / ]]; do
-              sudo chmod go-w "$current"
-              current="$(dirname "$current")"
-            done
-            "$python_path" -B "$ROOT/axiom/adapters/hosts/artifact-lifecycle/install_host_runtime.py" install
-            lifecycle="$HOME/Library/Application Support/CodexArtifactLifecycle/bin"
-            "$lifecycle/artifact-design-gate" docs/github-package-lifecycle.md
-            GITHUB_SHA="$SOURCE_COMMIT" "$lifecycle/artifact-run" --adapter generic --project "$PWD" -- \
-              "$python_path" -B scripts/build_github_candidate.py windows-x64
+            GITHUB_SHA="$SOURCE_COMMIT" python -B scripts/build_github_candidate.py --github-native windows-x64
           } > "$ROOT/build.log" 2>&1
 
       - name: Deliver the candidate to private storage
@@ -146,4 +117,5 @@ jobs:
           ROOT="$RUNNER_TEMP/janus-windows"
           export ROOT
           [[ "$ROOT" == "$RUNNER_TEMP/janus-windows" ]]
-          rm -rf -- "$ROOT"
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          rm -rf -- "$ROOT" "$RUNNER_TEMP/janus-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
