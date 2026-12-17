@@ -66,10 +66,31 @@ jobs:
           ROOT="$RUNNER_TEMP/janus-macos"
           export ROOT
           umask 077
-          {
-            cd "$ROOT/source"
-            GITHUB_SHA="$SOURCE_COMMIT" python -B scripts/build_github_candidate.py --github-native macos
-          } > "$ROOT/build.log" 2>&1
+          if ! (cd "$ROOT/source" && GITHUB_SHA="$SOURCE_COMMIT" python -B scripts/build_github_candidate.py --github-native macos) > "$ROOT/build.log" 2>&1; then
+            python -I -B - "$ROOT/build.log" <<'PY'
+          import pathlib, sys
+          log = pathlib.Path(sys.argv[1]).read_bytes()
+          signals = {
+              b"GitHub build root": "job directory validation",
+              b"No such file or directory: 'rustup'": "Rustup missing",
+              b"toolchain install": "Rust toolchain installation",
+              b"Portable Python preparation failed": "portable Python preparation",
+              b"pypi.org": "Python package installation",
+              b"Rosetta": "runner architecture",
+              b"PyInstaller": "application bundling",
+              b"cargo": "Rust connector build",
+              b"otool": "Mach-O validation",
+              b"codesign": "ad-hoc signature validation",
+              b"native-self-check": "application self-check",
+              b"hdiutil": "disk image packaging",
+              b"FileExistsError": "candidate file already exists",
+              b"FileNotFoundError": "candidate file not found",
+              b"CalledProcessError": "child process failed",
+          }
+          print("Mac build failure stages:", ", ".join(stage for marker,stage in signals.items() if marker in log))
+          PY
+            exit 1
+          fi
 
       - name: Deliver the candidate to private storage
         env:
