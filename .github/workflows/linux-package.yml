@@ -1,0 +1,125 @@
+name: Package Janus Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Full commit at the tip of the private release branch
+        type: string
+        required: true
+
+permissions: {}
+concurrency:
+  group: janus-linux-package
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'baoluchuling/janus-build' && github.ref == 'refs/heads/main'
+    environment: windows-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOURCE_COMMIT: ${{ inputs.source_commit }}
+    steps:
+      - name: Read the private Janus source
+        env:
+          JANUS_SOURCE_KEY: ${{ secrets.JANUS_SOURCE_KEY }}
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/janus-linux"
+          export ROOT
+          umask 077
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] && [[ -n "$JANUS_SOURCE_KEY" ]]
+          mkdir -m 700 "$ROOT"
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ROOT/known_hosts"
+          printf '%s\n' "$JANUS_SOURCE_KEY" > "$ROOT/key"
+          trap 'rm -f "$ROOT/key"' EXIT
+          export GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ROOT/known_hosts -i $ROOT/key"
+          {
+            git init -q "$ROOT/source"
+            git -C "$ROOT/source" fetch -q --depth=1 git@github.com:baoluchuling/janus.git refs/heads/codex/janus-batch-1
+            [[ "$(git -C "$ROOT/source" rev-parse FETCH_HEAD)" == "$SOURCE_COMMIT" ]]
+            git -C "$ROOT/source" checkout -q --detach FETCH_HEAD
+          } > "$ROOT/source.log" 2>&1
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+
+      - name: Build and verify the Linux candidate
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/janus-linux"
+          export ROOT
+          umask 077
+          {
+            cd "$ROOT/source"
+            GITHUB_SHA="$SOURCE_COMMIT" python -B scripts/build_github_candidate.py --github-native linux-x64
+          } > "$ROOT/build.log" 2>&1
+
+      - name: Deliver the candidate to private storage
+        env:
+          DELIVERY_WRITE_KEY: ${{ secrets.DELIVERY_WRITE_KEY }}
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/janus-linux"
+          export ROOT
+          umask 077
+          [[ -n "$DELIVERY_WRITE_KEY" ]]
+          printf '%s\n' "$DELIVERY_WRITE_KEY" > "$ROOT/key"
+          trap 'rm -f "$ROOT/key"' EXIT
+          export GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ROOT/known_hosts -i $ROOT/key"
+          {
+            status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 https://api.github.com/repos/baoluchuling/janus-build-private)"
+            [[ "$status" == 404 ]]
+            python -I -B - <<'PY'
+          import hashlib, json, os, pathlib, re, shutil
+          root = pathlib.Path(os.environ["ROOT"])
+          source, dest = root / "source", root / "delivery"
+          report = source / ".github/package-linux/candidate.json"
+          candidate = json.loads(report.read_bytes())["github_candidate"]
+          name = candidate["file"]
+          assert candidate["target"] == "linux-x64"
+          assert candidate["commit"] == os.environ["SOURCE_COMMIT"]
+          assert name == "janus-linux-release.tar.gz"
+          package = report.parent / name
+          assert package.is_file() and not package.is_symlink()
+          assert 0 < package.stat().st_size == candidate["bytes"] <= 128 * 1024**2
+          with package.open("rb") as stream:
+              assert hashlib.file_digest(stream,"sha256").hexdigest() == candidate["sha256"]
+          (dest / "release").mkdir(parents=True)
+          (dest / "verification").mkdir()
+          shutil.copyfile(package, dest / "release" / name)
+          (dest / "verification/last-result.json").write_text(json.dumps({"github_candidate": candidate}))
+          (dest / "delivery.json").write_text(json.dumps({
+              "source_commit": os.environ["SOURCE_COMMIT"],
+              "public_run_id": int(os.environ["GITHUB_RUN_ID"]),
+              "public_run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              "workflow_commit": os.environ["GITHUB_SHA"],
+          }))
+          PY
+            git init -q "$ROOT/delivery"
+            git -C "$ROOT/delivery" add -- release verification delivery.json
+            git -C "$ROOT/delivery" -c user.name='Janus Build' -c user.email='janus-build@users.noreply.github.com' commit -qm candidate
+            refs="refs/heads/linux-candidate/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            remote=git@github.com:baoluchuling/janus-build-private.git
+            git -C "$ROOT/delivery" push -q --force-with-lease="$refs:" "$remote" "HEAD:$refs"
+          } > "$ROOT/delivery.log" 2>&1
+
+      - name: Remove private job material
+        if: always()
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/janus-linux"
+          export ROOT
+          [[ "$ROOT" == "$RUNNER_TEMP/janus-linux" ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          rm -rf -- "$ROOT" "$RUNNER_TEMP/janus-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
