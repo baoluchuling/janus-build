@@ -1,0 +1,14 @@
+name: Build runner smoke test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - name: Check runner
+        run: sw_vers
