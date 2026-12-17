@@ -23,7 +23,6 @@ jobs:
       run:
         shell: bash
     env:
-      ROOT: ${{ runner.temp }}/janus-windows
       SOURCE_COMMIT: ${{ inputs.source_commit }}
     steps:
       - name: Read the private Janus source
@@ -31,6 +30,8 @@ jobs:
           JANUS_SOURCE_KEY: ${{ secrets.JANUS_SOURCE_KEY }}
         run: |
           set -euo pipefail
+          ROOT="$RUNNER_TEMP/janus-windows"
+          export ROOT
           umask 077
           [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] && [[ -n "$JANUS_SOURCE_KEY" ]]
           mkdir -m 700 "$ROOT"
@@ -50,6 +51,8 @@ jobs:
           AXIOM_SOURCE_KEY: ${{ secrets.AXIOM_SOURCE_KEY }}
         run: |
           set -euo pipefail
+          ROOT="$RUNNER_TEMP/janus-windows"
+          export ROOT
           umask 077
           [[ -n "$AXIOM_SOURCE_KEY" ]]
           printf '%s\n' "$AXIOM_SOURCE_KEY" > "$ROOT/key"
@@ -69,6 +72,8 @@ jobs:
       - name: Build and verify the Windows candidate
         run: |
           set -euo pipefail
+          ROOT="$RUNNER_TEMP/janus-windows"
+          export ROOT
           umask 077
           {
             cd "$ROOT/source"
@@ -90,6 +95,8 @@ jobs:
           DELIVERY_WRITE_KEY: ${{ secrets.DELIVERY_WRITE_KEY }}
         run: |
           set -euo pipefail
+          ROOT="$RUNNER_TEMP/janus-windows"
+          export ROOT
           umask 077
           [[ -n "$DELIVERY_WRITE_KEY" ]]
           printf '%s\n' "$DELIVERY_WRITE_KEY" > "$ROOT/key"
@@ -136,5 +143,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          ROOT="$RUNNER_TEMP/janus-windows"
+          export ROOT
           [[ "$ROOT" == "$RUNNER_TEMP/janus-windows" ]]
           rm -rf -- "$ROOT"
