@@ -3,11 +3,6 @@ name: Package Janus macOS
 on:
   workflow_dispatch:
     inputs:
-      architecture:
-        description: macOS architecture
-        type: choice
-        options: [all, arm64, x64]
-        default: all
       source_commit:
         description: Full commit at the tip of the private release branch
         type: string
@@ -15,26 +10,21 @@ on:
 
 permissions: {}
 concurrency:
-  group: janus-macos-package-${{ inputs.architecture }}
+  group: janus-macos-package
   cancel-in-progress: false
 
 jobs:
   package:
     if: github.repository == 'baoluchuling/janus-build' && github.ref == 'refs/heads/main'
     environment: windows-release
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: ${{ fromJSON(inputs.architecture == 'arm64' && '["arm64"]' || inputs.architecture == 'x64' && '["x64"]' || '["arm64","x64"]') }}
-    name: Package macOS ${{ matrix.arch }}
-    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    name: Package macOS arm64
+    runs-on: macos-15
     timeout-minutes: 35
     defaults:
       run:
         shell: bash
     env:
       SOURCE_COMMIT: ${{ inputs.source_commit }}
-      MAC_ARCH: ${{ matrix.arch }}
     steps:
       - name: Read the private Janus source
         env:
@@ -77,7 +67,7 @@ jobs:
               b"toolchain install": "Rust toolchain installation",
               b"Portable Python preparation failed": "portable Python preparation",
               b"pypi.org": "Python package installation",
-              b"Rosetta": "runner architecture",
+              b"requires native ARM64": "runner architecture",
               b"PyInstaller": "application bundling",
               b"cargo": "Rust connector build",
               b"otool": "Mach-O validation",
@@ -117,7 +107,7 @@ jobs:
           name = candidate["file"]
           assert candidate["target"] == "macos"
           assert candidate["commit"] == os.environ["SOURCE_COMMIT"]
-          assert re.fullmatch(r"Janus-[0-9.]+-macos-" + os.environ["MAC_ARCH"] + r"\.dmg", name)
+          assert re.fullmatch(r"Janus-[0-9.]+-macos-arm64\.dmg", name)
           package = source / "release" / name
           assert package.is_file() and not package.is_symlink()
           assert 0 < package.stat().st_size == candidate["bytes"] <= 128 * 1024**2
@@ -137,7 +127,7 @@ jobs:
             git init -q "$ROOT/delivery"
             git -C "$ROOT/delivery" add -- release verification delivery.json
             git -C "$ROOT/delivery" -c user.name='Janus Build' -c user.email='janus-build@users.noreply.github.com' commit -qm candidate
-            refs="refs/heads/macos-${MAC_ARCH}-candidate/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            refs="refs/heads/macos-arm64-candidate/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
             remote=git@github.com:baoluchuling/janus-build-private.git
             git -C "$ROOT/delivery" push -q --force-with-lease="$refs:" "$remote" "HEAD:$refs"
           } > "$ROOT/delivery.log" 2>&1
