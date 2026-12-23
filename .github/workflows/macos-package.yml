@@ -42,7 +42,7 @@ jobs:
           export GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ROOT/known_hosts -i $ROOT/key"
           {
             git init -q "$ROOT/source"
-            git -C "$ROOT/source" fetch -q --depth=1 git@github.com:baoluchuling/janus.git refs/heads/codex/janus-batch-1
+            git -C "$ROOT/source" fetch -q --depth=1 git@github.com:baoluchuling/janus.git refs/heads/main
             [[ "$(git -C "$ROOT/source" rev-parse FETCH_HEAD)" == "$SOURCE_COMMIT" ]]
             git -C "$ROOT/source" checkout -q --detach FETCH_HEAD
           } > "$ROOT/source.log" 2>&1
